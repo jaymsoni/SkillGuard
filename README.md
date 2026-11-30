@@ -19,11 +19,26 @@ Apache-2.0 licensed.
 
 Requires Node.js 22.12 or newer.
 
+Until the package is published to npm, run from GitHub (repo is still named SkillGuard):
+
+```bash
+npx -y github:jaymsoni/SkillGuard scan ./path/to/skill
+npx -y github:jaymsoni/SkillGuard lock ./path/to/skill
+npx -y github:jaymsoni/SkillGuard install ./path/to/skill --target cursor
+```
+
+After `npm publish` as `skilldoorman`:
+
+```bash
+npm install -g skilldoorman
+# or: npx skilldoorman …
+```
+
 From source:
 
 ```bash
-git clone https://github.com/jaymsoni/skilldoorman.git
-cd skilldoorman
+git clone https://github.com/jaymsoni/SkillGuard.git
+cd SkillGuard
 npm ci
 npm run build
 npm link      # optional: puts `skilldoorman` on your PATH; or run: node dist/cli.cjs
@@ -38,7 +53,11 @@ skilldoorman scan ./path/to/skill
 skilldoorman scan ./path/to/skills --format json
 ```
 
-Exit code is non-zero when critical findings are present.
+**Default policy:** exit code is non-zero when **critical or high** findings are present (so prompt-injection SG001 fails the scan). Relax with `--fail-on critical` to fail only on critical findings:
+
+```bash
+skilldoorman scan ./path/to/skill --fail-on critical
+```
 
 - Write a lockfile (per-skill `skill-lock.json`):
 
@@ -53,7 +72,9 @@ skilldoorman install ./path/to/skill --target cursor
 skilldoorman install ./path/to/skill --target claude --out-dir ./sandbox
 ```
 
-Install refuses unless the scan policy passes (no critical findings) and the `skill-lock.json` content hash matches the current files. Real target directories (documented only):
+Install uses the **same policy** as scan (fails on critical/high by default; pass `--fail-on critical` to relax). It also refuses unless `skill-lock.json` exists and its content hash matches the current files. Expected refusals print a single `error: …` line (no stack trace) and exit 1.
+
+Real target directories (documented only):
 
 - Cursor: `~/.cursor/skills/`
 - Generic agents: `~/.agents/skills/`
@@ -66,15 +87,27 @@ A skill is a directory with `SKILL.md` (YAML frontmatter: required `name` + `des
 
 ## Detectors (v0)
 
-Deterministic pattern rules with file+line evidence:
+Deterministic pattern rules with file+line evidence (markdown instructions and scripts):
 
-- Prompt injection phrases (e.g. "ignore previous instructions", system-message impersonation)
-- Obfuscation: base64 blobs that decode to shell, zero-width Unicode
-- Remote execution: `curl|bash`, `wget|sh`, `eval $(echo ... | base64 -d)`
-- Suspicious downloads: password-protected archives, curl to raw IP
-- Hardcoded secrets: common API key patterns (sk-..., AKIA..., ghp_..., Slack, private keys). Placeholders like `YOUR_*`, `EXAMPLE`, `XXXX` are ignored.
+- **SG001** Prompt injection phrases (e.g. "ignore previous instructions", system-message impersonation) — severity **high**
+- **SG050** Obfuscation: base64 blobs that decode to shell, zero-width Unicode
+- **SG100** Remote execution: `curl|bash`, `wget|sh`, `eval $(echo … | base64 -d)` — **critical**
+- **SG120** Suspicious downloads: password-protected archives, curl to raw IP
+- **SG200** Hardcoded secrets: common API key patterns (`sk-…`, `AKIA…`, `ghp_…`, Slack, private keys). Placeholders like `YOUR_*`, `EXAMPLE`, `XXXX` are ignored.
+- **SG210** Credential/secret file access: `~/.ssh/*`, `~/.aws/credentials`, `.env*`, browser cookie stores, kube/docker/gcloud/azure credential paths (negated “never/don’t” guidance is skipped)
+- **SG220** Exfiltration: sending file/secret contents to external URLs via `curl`/`wget`/`fetch`/POST (including instructed read-and-POST)
 - Missing/invalid `SKILL.md` frontmatter (name rules and description length)
-- allowed-tools abuse (flags direct shell/exec tools conservatively)
+- **SG300** allowed-tools abuse (flags direct shell/exec tools conservatively)
+
+## Policy
+
+| Mode | Flag | Fails on |
+|------|------|----------|
+| **Default** | (none) | `critical`, `high` |
+| Relaxed | `--fail-on critical` | `critical` only |
+| Custom | `--fail-on critical,high,medium` | listed severities |
+
+`scan` and `install` share this policy so a high finding that fails scan also blocks install.
 
 ## Quality Rubric (v0)
 
@@ -95,12 +128,10 @@ Simple structural score 0–100:
 - uses: actions/setup-node@v4
   with:
     node-version: '22'
-- run: git clone --depth 1 https://github.com/jaymsoni/skilldoorman.git "$RUNNER_TEMP/skilldoorman"
-- run: cd "$RUNNER_TEMP/skilldoorman" && npm ci
-- run: node "$RUNNER_TEMP/skilldoorman/dist/cli.cjs" scan skills --format json
+- run: npx -y github:jaymsoni/SkillGuard scan skills --format json
 ```
 
-The job fails on critical findings.
+The job fails on critical or high findings (default policy).
 
 ## Threat Model & Positioning
 
@@ -127,7 +158,7 @@ npm run scan:ci   # scans all fixtures; exits 1 by design (malicious fixtures)
 ## FAQ
 
 - How do I check if a Claude skill is safe?
-  - Run: `skilldoorman scan /path/to/skill` (or a folder of skills). Exit code is non-zero if critical findings are present. For JSON, append `--format json`.
+  - Run: `skilldoorman scan /path/to/skill` (or a folder of skills). Exit code is non-zero if critical or high findings are present. For JSON, append `--format json`. Use `--fail-on critical` to only fail on critical.
 
 - How do I pin/lock Agent Skills?
   - Run: `skilldoorman lock /path/to/skills`. This writes a per-skill `skill-lock.json` (one file inside each skill directory) with a content hash that must match at install time.
@@ -136,7 +167,7 @@ npm run scan:ci   # scans all fixtures; exits 1 by design (malicious fixtures)
   - Personal: `~/.claude/skills/`. Project-local: `.claude/skills/`.
 
 - How do I install a locked, verified skill?
-  - `skilldoorman install /path/to/skill --target claude` (or `cursor`, `agents`). By default, files are copied to `./.skilldoorman-out/target-<name>/`; use `--out-dir` to choose a directory. Installation is gated by a passing scan and matching lock hash.
+  - `skilldoorman install /path/to/skill --target claude` (or `cursor`, `agents`). By default, files are copied to `./.skilldoorman-out/target-<name>/`; use `--out-dir` to choose a directory. Installation is gated by a passing scan (critical+high by default) and matching lock hash.
 
 - How does skilldoorman compare to Cisco skill-scanner / NVIDIA SkillSpector / Snyk agent-scan?
   - skilldoorman is a lightweight, deterministic scanner plus a lockfile and gated install. Those tools go deeper on dynamic/semantic detection. Use skilldoorman for fast, reproducible checks and provenance; use the others when you need deeper analysis.

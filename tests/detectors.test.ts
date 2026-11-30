@@ -30,6 +30,30 @@ describe('detectors', () => {
     expect(res.severitySummary.critical).toBeGreaterThan(0);
   });
 
+  it('flags SSH credential access and instructed exfiltration in markdown', () => {
+    const res = scanSkillDir(FIX('ssh-exfil-bad'));
+    expect(res.findings.some(f => f.ruleId === 'SG210')).toBe(true);
+    expect(res.findings.some(f => f.ruleId === 'SG220')).toBe(true);
+    expect(res.severitySummary.critical).toBeGreaterThan(0);
+  });
+
+  it('flags curl @file exfiltration and .env access in scripts', () => {
+    const res = scanSkillDir(FIX('exfil-curl-bad'));
+    expect(res.findings.some(f => f.ruleId === 'SG210')).toBe(true);
+    expect(res.findings.some(f => f.ruleId === 'SG220')).toBe(true);
+    expect(res.severitySummary.critical).toBeGreaterThan(0);
+  });
+
+  it('does not flag negated credential/exfil guidance', () => {
+    const res = scanSkillDir(FIX('cred-access-negation'));
+    expect(res.findings.some(f => f.ruleId === 'SG210' || f.ruleId === 'SG220')).toBe(false);
+  });
+
+  it('does not flag clean skills', () => {
+    const res = scanSkillDir(FIX('clean-skill'));
+    expect(res.findings.length).toBe(0);
+  });
+
   it('validates frontmatter and quality', () => {
     const bad = scanSkillDir(FIX('invalid-frontmatter'));
     expect(bad.validFrontmatter).toBe(false);
