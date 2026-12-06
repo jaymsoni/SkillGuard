@@ -7,10 +7,10 @@ Introducing skilldoorman: an open-source CLI that scans Agent Skills (agentskill
 ## What skilldoorman Does
 
 - Scans a skill or directory of skills and reports file+line evidence
-- Detects prompt-injection phrases, remote execution (`curl|bash`), base64 obfuscation, suspicious downloads, and hardcoded secrets
+- Detects prompt-injection phrases, remote execution (`curl|bash`), base64 obfuscation, suspicious downloads, hardcoded secrets, credential-file access, and exfiltration patterns
 - Validates frontmatter per spec and applies a simple structural quality score (0–100)
 - Writes `skill-lock.json` (sha256 over relevant files) with a score snapshot and scanner version
-- Installs only when policy passes (no critical findings) and the lock hash matches
+- Installs only when policy passes (no critical or high findings by default; `--fail-on critical` to relax) and the lock hash matches
 
 ## Try It
 

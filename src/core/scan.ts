@@ -8,9 +8,12 @@ import { remoteExecDetector } from '../detectors/remoteExec.js';
 import { obfuscationDetector } from '../detectors/obfuscation.js';
 import { suspiciousDownloadsDetector } from '../detectors/suspiciousDownloads.js';
 import { secretsDetector } from '../detectors/secrets.js';
+import { credentialAccessDetector } from '../detectors/credentialAccess.js';
+import { exfiltrationDetector } from '../detectors/exfiltration.js';
 import { allowedToolsAbuseDetector } from '../detectors/allowedToolsAbuse.js';
 import { Finding, ScanSummary, SkillScanResult, Severity } from '../types/index.js';
 import { VERSION } from '../version.js';
+import { DEFAULT_FAIL_ON } from './policy.js';
 
 const DETECTORS: Detector[] = [
   promptInjectionDetector,
@@ -18,6 +21,8 @@ const DETECTORS: Detector[] = [
   obfuscationDetector,
   suspiciousDownloadsDetector,
   secretsDetector,
+  credentialAccessDetector,
+  exfiltrationDetector,
   allowedToolsAbuseDetector
 ];
 
@@ -43,7 +48,8 @@ function scoreQuality(parsed: ReturnType<typeof parseSkill>, dir: string): numbe
 }
 
 export interface ScanOptions {
-  policyFailOn?: Severity[]; // v0 default: only critical
+  /** Severities that fail the policy. Default: critical + high. */
+  policyFailOn?: Severity[];
 }
 
 export function findSkillsUnder(root: string): string[] {
@@ -90,7 +96,7 @@ export function scanSkillDir(dir: string): SkillScanResult {
 }
 
 export function scanPath(p: string, opts: ScanOptions = {}): ScanSummary {
-  const policyFailOn: Severity[] = opts.policyFailOn || ['critical'];
+  const policyFailOn: Severity[] = opts.policyFailOn || [...DEFAULT_FAIL_ON];
   const skills = findSkillsUnder(p);
   const results: SkillScanResult[] = skills.map(scanSkillDir);
   const totals: ScanSummary['totals'] = {

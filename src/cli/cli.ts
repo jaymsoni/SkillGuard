@@ -15,38 +15,53 @@ const color = (c: keyof typeof colors, s: string) => `${colors[c]}${s}${colors.r
 import { scanPath } from '../core/scan.js';
 import { writeLock } from '../core/lock.js';
 import { installSkill, InstallTarget } from '../core/install.js';
+import { DEFAULT_FAIL_ON, parseFailOn } from '../core/policy.js';
 import { VERSION } from '../version.js';
+
+const FAIL_ON_HELP = `comma-separated severities that fail policy (default: ${DEFAULT_FAIL_ON.join(',')}; use --fail-on critical to relax)`;
 
 const program = new Command();
 program
   .name('skilldoorman')
   .description('Scan Agent Skills for security issues, score, lock, and safe-install')
-  .version(VERSION);
+  .version(VERSION)
+  .showHelpAfterError(true)
+  .showSuggestionAfterError(true);
 
 program
   .command('scan')
   .argument('<path>', 'Skill directory or a directory of skills')
   .option('--format <fmt>', 'output format: human|json', 'human')
-  .action((p: string, opts: { format: 'human' | 'json' }) => {
-    const abs = path.resolve(p);
-    const summary = scanPath(abs);
-    if (opts.format === 'json') {
-      process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
-    } else {
-      printHuman(summary);
+  .option('--fail-on <levels>', FAIL_ON_HELP, DEFAULT_FAIL_ON.join(','))
+  .action((p: string, opts: { format: 'human' | 'json'; failOn: string }) => {
+    try {
+      const abs = path.resolve(p);
+      const policyFailOn = parseFailOn(opts.failOn);
+      const summary = scanPath(abs, { policyFailOn });
+      if (opts.format === 'json') {
+        process.stdout.write(JSON.stringify(summary, null, 2) + '\n');
+      } else {
+        printHuman(summary);
+      }
+      process.exitCode = summary.policy.failed ? 1 : 0;
+    } catch (err) {
+      fail(err);
     }
-    process.exitCode = summary.policy.failed ? 1 : 0;
   });
 
 program
   .command('lock')
   .argument('<path>', 'Skill directory or a directory of skills')
   .action((p: string) => {
-    const abs = path.resolve(p);
-    const skills = findSkillDirs(abs);
-    for (const dir of skills) {
-      writeLock(dir);
-      console.log(color('green', `lock written:`), path.join(dir, 'skill-lock.json'));
+    try {
+      const abs = path.resolve(p);
+      const skills = findSkillDirs(abs);
+      for (const dir of skills) {
+        writeLock(dir);
+        console.log(color('green', `lock written:`), path.join(dir, 'skill-lock.json'));
+      }
+    } catch (err) {
+      fail(err);
     }
   });
 
@@ -55,14 +70,36 @@ program
   .argument('<skill-dir>', 'Skill directory')
   .option('--target <t>', 'cursor|claude|agents', 'cursor')
   .option('--out-dir <d>', 'output directory (default: ./.skilldoorman-out)')
-  .action((p: string, opts: { target: InstallTarget; outDir?: string }) => {
-    const abs = path.resolve(p);
-    const res = installSkill(abs, opts.target, { outDir: opts.outDir });
-    console.log(color('green', 'Installed to'), res.installedPath);
-    console.log(color('gray', 'Real target dir (documented):'), res.targetReal);
+  .option('--fail-on <levels>', FAIL_ON_HELP, DEFAULT_FAIL_ON.join(','))
+  .action((p: string, opts: { target: InstallTarget; outDir?: string; failOn: string }) => {
+    try {
+      const abs = path.resolve(p);
+      const policyFailOn = parseFailOn(opts.failOn);
+      const res = installSkill(abs, opts.target, { outDir: opts.outDir, policyFailOn });
+      console.log(color('green', 'Installed to'), res.installedPath);
+      console.log(color('gray', 'Real target dir (documented):'), res.targetReal);
+    } catch (err) {
+      fail(err);
+    }
   });
 
-program.parseAsync(process.argv);
+program.parseAsync(process.argv).catch((err) => {
+  // Commander unknown-command / help errors already print; ensure non-zero exit.
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as { code?: string }).code;
+    if (code === 'commander.unknownCommand' || code === 'commander.helpDisplayed') {
+      process.exitCode = 1;
+      return;
+    }
+  }
+  fail(err);
+});
+
+function fail(err: unknown): never {
+  const msg = err instanceof Error ? err.message : String(err);
+  console.error(color('red', 'error:'), msg);
+  process.exit(1);
+}
 
 function findSkillDirs(root: string): string[] {
   const stat = fs.statSync(root);
@@ -79,6 +116,7 @@ function printHuman(summary: ReturnType<typeof scanPath>) {
   const fail = summary.policy.failed;
   console.log(fail ? color('red', `Policy FAILED.`) : color('green', `Policy PASSED.`));
   console.log(`Scanned ${summary.totals.skills} skill(s); Findings: ${summary.totals.findings}`);
+  console.log(color('gray', `Policy fail-on: ${summary.policy.failOn.join(', ')}`));
   for (const s of summary.skills) {
     const sev = s.severitySummary;
     const order: Array<keyof typeof sev> = ['critical','high','medium','low','info'];

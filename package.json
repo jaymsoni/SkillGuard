@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build",
+    "prepack": "npm run build",
     "scan:ci": "node dist/cli.cjs scan tests/fixtures/skills --format json",
     "pretest": "npm run build"
   },
@@ -21,7 +22,15 @@
   "bugs": {
     "url": "https://github.com/jaymsoni/skilldoorman/issues"
   },
-  "keywords": [],
+  "keywords": [
+    "agent-skills",
+    "security",
+    "cli",
+    "skilldoorman",
+    "cursor",
+    "claude",
+    "scanner"
+  ],
   "author": "",
   "license": "Apache-2.0",
   "type": "module",
